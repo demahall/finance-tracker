@@ -13,7 +13,7 @@ const right = (c) => ({
 });
 const rs = CASES.map((c) => { const a = right(c), p = problems(c.line, a, TODAY); assert.deepEqual(p, [], c.line); return score(c, a, p); });
 assert(summary(rs).healthy);
-assert.equal(CASES.length, 30);
+assert.equal(CASES.length, 33);
 
 const damage = {
   "amount x10": (x) => ({ ...x, amount_cents: x.amount_cents * 10 }),
