@@ -23,6 +23,10 @@ export function amountsIn(line) {
 const INCOME = /gehalt|lohn|bekommen|erhalten|zurück|erstatt|rückzahl|verkauft|einnahme|geschenkt|salary|refund|received|got paid|paid me|gaji|dapat|terima|dikembalikan/i;
 const FOREIGN = /\$|£|¥|\b(usd|dollars?|gbp|pfund|pounds?|idr|rupiah|rp|chf|franken|yen|czk|pln)\b/i;
 
+// A debt is only booked once money moves.
+const DEBT = /\b(utang|hutang|schulden?|schuldet|schulde|owes?)\b/i;
+const PAID = /gezahlt|bezahlt|zurück|überwiesen|bekommen|erhalten|paypal|\bpaid\b|bayar|dibayar|terima/i;
+
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(s + "T12:00:00Z").toISOString().slice(0, 10) === s;
 
 // Returns the list of problems; empty means it may be shown for saving.
@@ -35,6 +39,7 @@ export function problems(line, a, today, categories = CATEGORIES) {
   if (a.kind !== "entries") return ["unknown kind"];
   if (!a.entries?.length) return ["no entries"];
   if (FOREIGN.test(line)) p.push("foreign currency saved as euro");
+  if (DEBT.test(line) && !PAID.test(line)) p.push("open debt, no money moved");
   const ok = amountsIn(line);
   for (const e of a.entries) {
     if (!Number.isInteger(e.amount_cents) || e.amount_cents <= 0) p.push("amount is not a positive number");

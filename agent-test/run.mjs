@@ -2,7 +2,7 @@
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
-import { request, MODEL } from "./agent.mjs";
+import { request, MODEL, CATEGORIES } from "./agent.mjs";
 import { problems } from "./check.mjs";
 import { CASES, TODAY } from "./cases.mjs";
 import { score, summary } from "./score.mjs";
@@ -19,15 +19,15 @@ function askKey() {
 const key = process.env.ANTHROPIC_API_KEY || (await askKey());
 const url = (process.env.API_URL ?? "https://api.anthropic.com") + "/v1/messages";
 
-async function call(line, attempt = 1) {
+async function call(line, categories, attempt = 1) {
   const res = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify(request(line, TODAY)),
+    body: JSON.stringify(request(line, TODAY, categories)),
   });
   if ((res.status === 429 || res.status >= 500) && attempt < 4) {
     await new Promise((r) => setTimeout(r, 2000 * attempt));
-    return call(line, attempt + 1);
+    return call(line, categories, attempt + 1);
   }
   const body = await res.json();
   if (!res.ok) throw new Error(`${res.status}: ${body?.error?.message}`);
@@ -39,9 +39,10 @@ async function call(line, attempt = 1) {
 const results = [];
 let tin = 0, tout = 0;
 for (const c of CASES) {
-  const { answer, usage } = await call(c.line);
+  const categories = [...CATEGORIES, ...(c.trips ?? [])];
+  const { answer, usage } = await call(c.line, categories);
   tin += usage.input_tokens; tout += usage.output_tokens;
-  const r = score(c, answer, problems(c.line, answer, TODAY));
+  const r = score(c, answer, problems(c.line, answer, TODAY, categories));
   results.push({ ...r, answer });
   const bad = ["money", "category", "date"].filter((k) => r[k] === false);
   console.log(`${bad.length ? "✗ " + bad.join(",") : "✓"}  ${c.line}  →  ${r.got}`);
