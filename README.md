@@ -7,4 +7,4 @@ Only code and invented test data belong in this repo. No real entries, no keys.
 ## Step 1: agent test
 
 - `node agent-test/selftest.mjs` tests the code checks, without AI and without a key.
-- `node agent-test/run.mjs` sends 30 invented lines to Claude Haiku 5.5. It needs `ANTHROPIC_API_KEY` in the environment.
+- `node agent-test/run.mjs` sends 30 invented lines to Claude Haiku 5.5. It asks for the API key, or reads `ANTHROPIC_API_KEY`.

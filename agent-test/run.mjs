@@ -1,12 +1,22 @@
-// Runs all test lines through the real model. Usage: ANTHROPIC_API_KEY=… node run.mjs
+// Runs all test lines through the real model. Usage: node run.mjs, it asks for the API key.
 import { writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { Writable } from "node:stream";
 import { request, MODEL } from "./agent.mjs";
 import { problems } from "./check.mjs";
 import { CASES, TODAY } from "./cases.mjs";
 import { score, summary } from "./score.mjs";
 
-const key = process.env.ANTHROPIC_API_KEY;
-if (!key) { console.error("ANTHROPIC_API_KEY is missing."); process.exit(1); }
+// Asks for the key without showing it, so it lands in no file and no shell history.
+function askKey() {
+  if (!process.stdin.isTTY) { console.error("ANTHROPIC_API_KEY is missing."); process.exit(1); }
+  return new Promise((done) => {
+    const rl = createInterface({ input: process.stdin, output: new Writable({ write: (_c, _e, cb) => cb() }), terminal: true });
+    process.stdout.write("Paste your API key (it stays invisible) and press Enter: ");
+    rl.question("", (k) => { rl.close(); process.stdout.write("\n\n"); done(k.trim()); });
+  });
+}
+const key = process.env.ANTHROPIC_API_KEY || (await askKey());
 const url = (process.env.API_URL ?? "https://api.anthropic.com") + "/v1/messages";
 
 async function call(line, attempt = 1) {
