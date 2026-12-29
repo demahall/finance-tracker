@@ -1,0 +1,4 @@
+last-result.json
+.env*
+.dev.vars
+node_modules/
