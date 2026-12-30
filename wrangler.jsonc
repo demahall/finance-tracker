@@ -1,0 +1,8 @@
+{
+  "name": "finance-tracker",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  // No database_id: the first deploy creates the database and links it.
+  "d1_databases": [{ "binding": "DB", "database_name": "finance-tracker" }]
+}

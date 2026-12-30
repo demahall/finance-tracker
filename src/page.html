@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finance Tracker</title>
+<style nonce="__NONCE__">
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.45 system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1rem; }
+  h1 { font-size: 1.2rem; } h2 { font-size: 1rem; margin-top: 1.5rem; }
+  input, select, button { font: inherit; padding: .55rem; border: 1px solid #8886; border-radius: .4rem; max-width: 100%; box-sizing: border-box; }
+  button { cursor: pointer; } button.main { background: #1d6fe0; color: #fff; border-color: #1d6fe0; }
+  button:disabled { opacity: .5; }
+  form, .row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+  form input { flex: 1; min-width: 0; }
+  .card { border: 1px solid #8886; border-radius: .6rem; padding: .7rem; margin: .7rem 0; }
+  .muted { opacity: .65; font-size: .9rem; } .warn { color: #c2571a; }
+  .total { font-size: 1.8rem; font-weight: 600; }
+  ul { list-style: none; padding: 0; } li { display: flex; gap: .6rem; align-items: center; border-bottom: 1px solid #8883; padding: .4rem 0; }
+  li span:first-child { flex: 1; }
+  li button { border: 0; background: none; }
+  .amount { width: 7rem; }
+</style>
+</head>
+<body>
+<h1>Finance Tracker</h1>
+<p id="msg" class="warn" role="alert"></p>
+<div id="app"></div>
+<script nonce="__NONCE__">
+"use strict";
+const app = document.getElementById("app"), msg = document.getElementById("msg");
+let busy = false;
+
+// Text always goes in as text, never as HTML.
+function el(tag, props = {}, ...kids) {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids.filter((k) => k !== null && k !== false));
+  return n;
+}
+const euro = (c) => (c / 100).toLocaleString("de-DE", { style: "currency", currency: "EUR" });
+const cents = (s) => {
+  let t = s.trim().replace(/\s|€/g, "");
+  t = /^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(t) ? t.replace(/\./g, "").replace(",", ".") : t.replace(",", ".");
+  return /^\d+(\.\d{1,2})?$/.test(t) ? Math.round(Number(t) * 100) : null;
+};
+
+async function api(name, body) {
+  const res = await fetch("/api/" + name, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && name !== "login") { showLogin(); return null; }
+  if (!res.ok) { msg.textContent = data.error || "Something went wrong."; return null; }
+  return data;
+}
+
+// One action at a time, so a double tap does nothing.
+async function run(name, body) {
+  if (busy) return false;
+  busy = true; msg.textContent = "";
+  document.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  let data = null;
+  try { data = await api(name, body); } catch { msg.textContent = "No connection. Nothing new was saved."; }
+  busy = false;
+  if (data) show(data); else document.querySelectorAll("button").forEach((b) => (b.disabled = false));
+  return !!data;
+}
+
+function textForm(placeholder, button, send) {
+  const input = el("input", { placeholder, maxLength: 300, autocomplete: "off", enterKeyHint: "send" });
+  const form = el("form", {}, input, el("button", { className: "main" }, button));
+  form.onsubmit = (e) => { e.preventDefault(); if (input.value.trim()) send(input.value.trim()); };
+  return form;
+}
+
+function showLogin() {
+  const input = el("input", { type: "password", placeholder: "Password", autocomplete: "current-password" });
+  const form = el("form", {}, input, el("button", { className: "main" }, "Log in"));
+  form.onsubmit = async (e) => { e.preventDefault(); msg.textContent = ""; if (await api("login", { password: input.value })) load(); };
+  app.replaceChildren(form);
+}
+
+function card(l, s) {
+  const box = el("div", { className: "card" }, el("div", { className: "muted" }, l.text));
+  const drop = el("button", { type: "button", onclick: () => run("discard", { id: l.id }) }, "Discard");
+  if (l.status === "waiting" || l.status === "new") {
+    box.append(el("p", { className: "warn" }, l.error || "Not processed yet."),
+      el("div", { className: "row" }, el("button", { type: "button", onclick: () => run("retry", { id: l.id }) }, "Try again"), drop));
+  } else if (l.status === "rejected") {
+    box.append(el("p", {}, "Not saved. This is not a payment I can record."));
+  } else if (l.status === "question") {
+    box.append(el("p", {}, l.question), textForm("Your answer", "Send", (text) => run("answer", { id: l.id, text })), el("p", {}, drop));
+  } else if (l.kind === "new_category") {
+    box.append(el("p", {}, `New category "${l.new_category}"?`),
+      el("div", { className: "row" }, el("button", { type: "button", className: "main", onclick: () => run("confirm", { id: l.id }) }, "Create"), drop));
+  } else {
+    const rows = l.entries.map((e) => {
+      const type = el("select", {}, el("option", { value: "expense" }, "Spent"), el("option", { value: "income" }, "Received"));
+      type.value = e.type;
+      const amount = el("input", { className: "amount", inputMode: "decimal", value: (e.amount_cents / 100).toFixed(2).replace(".", ",") });
+      const category = el("select", {}, ...s.categories.map((c) => el("option", { value: c }, c)));
+      category.value = e.category;
+      const date = el("input", { type: "date", value: e.date, max: s.today });
+      box.append(el("p", {}, e.shop), el("div", { className: "row" }, type, amount, category, date));
+      if (e.duplicate) box.append(el("p", { className: "warn" }, "Already saved once on that day. Twice?"));
+      return () => ({ type: type.value, amount_cents: cents(amount.value), shop: e.shop, category: category.value, date: date.value });
+    });
+    box.append(el("p", { className: "row" }, el("button", { type: "button", className: "main", onclick: () => run("confirm", { id: l.id, entries: rows.map((r) => r()) }) }, "Save"), drop));
+  }
+  return box;
+}
+
+function show(s) {
+  const form = textForm("REWE Lebensmittel 4,4€", "Add", async (text) => { await run("line", { text }); });
+  const entries = s.entries.map((e) => el("li", {},
+    el("span", {}, e.shop || e.category, el("div", { className: "muted" }, `${e.date.split("-").reverse().join(".")} · ${e.category}`)),
+    el("span", {}, (e.type === "income" ? "+" : "") + euro(e.amount_cents)),
+    el("button", { type: "button", title: "Delete", ariaLabel: "Delete", onclick: () => confirm(`Delete ${e.shop} ${euro(e.amount_cents)}?`) && run("delete", { entry_id: e.id }) }, "✕")));
+  app.replaceChildren(form,
+    ...s.open.map((l) => card(l, s)),
+    el("h2", {}, new Date(s.month + "-15").toLocaleDateString("en-GB", { month: "long", year: "numeric" })),
+    el("div", { className: "total" }, euro(s.spent)),
+    el("div", { className: "muted" }, `spent · ${euro(s.income)} received`),
+    el("h2", {}, "Latest entries"),
+    entries.length ? el("ul", {}, ...entries) : el("p", { className: "muted" }, "Nothing yet. Type your first line above."),
+    el("p", {}, el("button", { type: "button", onclick: async () => { await api("logout", {}); showLogin(); } }, "Log out")));
+}
+
+async function load() { msg.textContent = ""; const s = await api("state"); if (s) show(s); }
+load();
+</script>
+</body>
+</html>

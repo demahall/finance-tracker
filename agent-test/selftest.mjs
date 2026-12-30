@@ -1,9 +1,9 @@
 // Tests the code checks without any AI: right answers must pass, damaged ones must be stopped.
 import assert from "node:assert/strict";
-import { toCents, amountsIn, problems } from "./check.mjs";
+import { toCents, amountsIn, problems } from "../src/check.mjs";
 import { CASES, TODAY } from "./cases.mjs";
 import { score, summary } from "./score.mjs";
-import { CATEGORIES } from "./agent.mjs";
+import { CATEGORIES } from "../src/agent.mjs";
 
 const cats = (c) => [...CATEGORIES, ...(c.trips ?? [])];
 

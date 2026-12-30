@@ -30,7 +30,9 @@ const PAID = /gezahlt|bezahlt|zurück|überwiesen|bekommen|erhalten|paypal|\bpai
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(s + "T12:00:00Z").toISOString().slice(0, 10) === s;
 
 // Returns the list of problems; empty means it may be shown for saving.
-export function problems(line, a, today, categories = CATEGORIES) {
+// answers: what Danil replied to the agent's questions about this line
+export function problems(line, a, today, categories = CATEGORIES, answers = []) {
+  const text = [line, ...answers].join("\n");
   const p = [];
   if (!a || typeof a !== "object") return ["no readable answer"];
   if (a.kind === "question") return a.question?.trim() ? [] : ["question is empty"];
@@ -38,14 +40,16 @@ export function problems(line, a, today, categories = CATEGORIES) {
   if (a.kind === "unsupported") return [];
   if (a.kind !== "entries") return ["unknown kind"];
   if (!a.entries?.length) return ["no entries"];
-  if (FOREIGN.test(line)) p.push("foreign currency saved as euro");
-  if (DEBT.test(line) && !PAID.test(line)) p.push("open debt, no money moved");
-  const ok = amountsIn(line);
+  // A foreign amount is settled once an answer gives the amount without a foreign currency.
+  const euroGiven = answers.some((x) => /\d/.test(x) && !FOREIGN.test(x));
+  if (FOREIGN.test(line) && !euroGiven) p.push("foreign currency saved as euro");
+  if (DEBT.test(line) && !PAID.test(text)) p.push("open debt, no money moved");
+  const ok = amountsIn(FOREIGN.test(line) && euroGiven ? answers.join("\n") : text);
   for (const e of a.entries) {
     if (!Number.isInteger(e.amount_cents) || e.amount_cents <= 0) p.push("amount is not a positive number");
     else if (!ok.has(e.amount_cents)) p.push(`amount ${e.amount_cents / 100} is not in the line`);
     if (!["expense", "income"].includes(e.type)) p.push("unknown type");
-    if (e.type === "income" && !INCOME.test(line)) p.push("income without an income word");
+    if (e.type === "income" && !INCOME.test(text)) p.push("income without an income word");
     if (!categories.includes(e.category)) p.push(`category ${e.category} does not exist`);
     if ((e.type === "income") !== (e.category === "Einkommen")) p.push("type and category do not fit");
     if (!isDate(e.date)) p.push("date is not valid");

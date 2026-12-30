@@ -2,8 +2,8 @@
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
-import { request, MODEL, CATEGORIES } from "./agent.mjs";
-import { problems } from "./check.mjs";
+import { request, MODEL, CATEGORIES } from "../src/agent.mjs";
+import { problems } from "../src/check.mjs";
 import { CASES, TODAY } from "./cases.mjs";
 import { score, summary } from "./score.mjs";
 

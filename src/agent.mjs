@@ -67,12 +67,18 @@ export const schema = (categories = CATEGORIES) => obj({
   new_category: { type: ["string", "null"] },
 });
 
-export function request(line, today, categories = CATEGORIES) {
+// history: earlier questions of the agent and Danil's answers to them
+export function request(line, today, categories = CATEGORIES, history = []) {
+  const messages = [{ role: "user", content: `Line: ${JSON.stringify(line)}` }];
+  for (const h of history) {
+    messages.push({ role: "assistant", content: JSON.stringify({ kind: "question", entries: [], question: h.question, new_category: null }) });
+    messages.push({ role: "user", content: `Answer: ${JSON.stringify(h.answer)}` });
+  }
   return {
     model: MODEL,
     max_tokens: 1000,
     system: instructions(today, categories),
-    messages: [{ role: "user", content: `Line: ${JSON.stringify(line)}` }],
+    messages,
     output_config: { format: { type: "json_schema", schema: schema(categories) } },
   };
 }
