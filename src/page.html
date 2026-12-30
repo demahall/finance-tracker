@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Finance Tracker</title>
 <style nonce="__NONCE__">
-  :root { color-scheme: light dark; --spent: #257de0; --income: #f47230; }
-  @media (prefers-color-scheme: dark) { :root { --spent: #338ced; --income: #e76624; } }
+  :root { color-scheme: dark; --spent: #338ced; --income: #e76624; }
+  :root[data-theme="light"] { color-scheme: light; --spent: #257de0; --income: #f47230; }
   body { font: 16px/1.45 system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1rem; }
   h1 { font-size: 1.2rem; } h2 { font-size: 1rem; margin-top: 1.5rem; }
   input, select, button { font: inherit; padding: .55rem; border: 1px solid #8886; border-radius: .4rem; max-width: 100%; box-sizing: border-box; }
@@ -42,12 +42,24 @@
 </style>
 </head>
 <body>
-<h1>Finance Tracker</h1>
+<div class="nav"><h1>Finance Tracker</h1><button type="button" id="theme"></button></div>
 <p id="msg" class="warn" role="alert"></p>
 <div id="app"></div>
 <script nonce="__NONCE__">
 "use strict";
 const app = document.getElementById("app"), msg = document.getElementById("msg");
+// Dark unless Danil switched to light on this device.
+const themeButton = document.getElementById("theme");
+function theme(t) {
+  document.documentElement.dataset.theme = t;
+  themeButton.textContent = t === "dark" ? "Light mode" : "Dark mode";
+}
+theme(localStorage.getItem("theme") === "light" ? "light" : "dark");
+themeButton.onclick = () => {
+  const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  localStorage.setItem("theme", t);
+  theme(t);
+};
 let busy = false;
 const view = { period: "month", date: "" };
 let picked = null, openPanels = new Set();
