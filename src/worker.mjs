@@ -1,7 +1,9 @@
 import page from "./page.html";
 import { setup } from "./db.mjs";
 import { configured, loggedIn, login, logoutCookie } from "./auth.mjs";
-import { newLine, reply, retry, confirm, discard, removeEntry, state, UserError } from "./lines.mjs";
+import { newLine, reply, retry, confirm, discard, removeEntry, UserError } from "./lines.mjs";
+import { addRecurring, removeRecurring, setLimit } from "./budget.mjs";
+import { state } from "./state.mjs";
 
 const ACTIONS = {
   line: (env, b) => newLine(env, b.text),
@@ -10,6 +12,9 @@ const ACTIONS = {
   confirm: (env, b) => confirm(env, b.id, b.entries),
   discard: (env, b) => discard(env, b.id),
   delete: (env, b) => removeEntry(env, b.entry_id),
+  recurring: (env, b) => addRecurring(env, b),
+  "recurring-delete": (env, b) => removeRecurring(env, b.id),
+  limit: (env, b) => setLimit(env, b.cents),
 };
 
 const json = (data, status = 200, headers = {}) =>
@@ -45,11 +50,11 @@ export default {
     }
     if (!(await loggedIn(request, env))) return json({ error: "Please log in." }, 401);
     try {
-      if (name === "state" && request.method === "GET") return json(await state(env));
+      if (name === "state" && request.method === "GET") return json(await state(env, url.searchParams));
       if (name === "logout" && request.method === "POST") return json({}, 200, { "set-cookie": logoutCookie });
       if (request.method !== "POST" || !Object.hasOwn(ACTIONS, name)) return json({ error: "Not found." }, 404);
       await ACTIONS[name](env, body);
-      return json(await state(env));
+      return json(await state(env, url.searchParams));
     } catch (e) {
       if (e instanceof UserError) return json({ error: e.message }, 400);
       console.error(e);

@@ -10,6 +10,10 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS shop_memory (shop TEXT PRIMARY KEY, category TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS usage (day TEXT PRIMARY KEY, calls INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS logins (ip TEXT NOT NULL, at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS recurring (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, amount_cents INTEGER NOT NULL,
+     category TEXT NOT NULL, day INTEGER NOT NULL, start_month TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS recurring_booked (recurring_id INTEGER NOT NULL, month TEXT NOT NULL, PRIMARY KEY (recurring_id, month))`,
 ];
 
 export async function setup(db) {

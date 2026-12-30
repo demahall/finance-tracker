@@ -84,6 +84,40 @@ try {
   s = (await call("delete", { entry_id: s.entries[0].id })).data;
   assert.equal(s.entries.length, before - 1);
 
+  // fixed costs book themselves once, and stay deleted
+  const spentBefore = s.spent, variable = s.budget.spent;
+  s = (await call("recurring", { name: "Spotify", cents: 1099, category: "Abos", day: 1, thisMonth: true })).data;
+  s = (await call("state")).data; s = (await call("state")).data;
+  assert.equal(s.entries.filter((e) => e.shop === "Spotify").length, 1);
+  assert.equal(s.spent, spentBefore + 1099);
+  assert.equal(s.budget.spent, variable, "fixed costs do not count for the limit");
+  s = (await call("delete", { entry_id: s.entries.find((e) => e.shop === "Spotify").id })).data;
+  s = (await call("state")).data;
+  assert.equal(s.spent, spentBefore, "a deleted booking does not come back");
+  s = (await call("recurring", { name: "REWE", cents: 500, category: "Abos", day: 1, thisMonth: false })).data;
+  assert.equal(s.spent, spentBefore, "starts next month");
+  s = await send("REWE 4,4");
+  assert.equal(s.open[0].entries[0].bookedAs, "REWE");
+  await call("discard", { id: s.open[0].id });
+  assert.equal((await call("recurring", { name: "x", cents: 100, category: "Hobby", day: 1 })).status, 400);
+  for (const r of s.recurring) s = (await call("recurring-delete", { id: r.id })).data;
+  assert.equal(s.recurring.length, 0);
+
+  // limit and periods
+  s = (await call("limit", { cents: 100 })).data;
+  assert.equal(s.budget.level, "over");
+  s = (await call("limit", { cents: null })).data;
+  assert.equal(s.budget.limit, null);
+  for (const period of ["day", "week", "year"]) {
+    const p = (await call(`state?period=${period}`)).data;
+    assert.equal(p.period, period); assert.equal(p.spent, s.spent);
+  }
+  const old = (await call("state?period=month&date=2020-01-15")).data;
+  assert.equal(old.spent, 0); assert.equal(old.months.length, 12);
+  assert.equal(old.months.at(-1).spent, s.spent);
+  s = (await call("state?period=nonsense&date=<x>")).data;
+  assert.equal(s.period, "month");
+
   // lock after wrong passwords
   let status;
   for (let i = 0; i < 7; i++) status = (await call("login", { password: "wrong" })).status;

@@ -5,14 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Finance Tracker</title>
 <style nonce="__NONCE__">
-  :root { color-scheme: light dark; }
+  :root { color-scheme: light dark; --spent: #257de0; --income: #f47230; }
+  @media (prefers-color-scheme: dark) { :root { --spent: #338ced; --income: #e76624; } }
   body { font: 16px/1.45 system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1rem; }
   h1 { font-size: 1.2rem; } h2 { font-size: 1rem; margin-top: 1.5rem; }
   input, select, button { font: inherit; padding: .55rem; border: 1px solid #8886; border-radius: .4rem; max-width: 100%; box-sizing: border-box; }
   button { cursor: pointer; } button.main { background: #1d6fe0; color: #fff; border-color: #1d6fe0; }
   button:disabled { opacity: .5; }
   form, .row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
-  form input { flex: 1; min-width: 0; }
+  form input { flex: 1; min-width: 0; } form input.wide { flex-basis: 100%; }
   .card { border: 1px solid #8886; border-radius: .6rem; padding: .7rem; margin: .7rem 0; }
   .muted { opacity: .65; font-size: .9rem; } .warn { color: #c2571a; }
   .total { font-size: 1.8rem; font-weight: 600; }
@@ -20,6 +21,24 @@
   li span:first-child { flex: 1; }
   li button { border: 0; background: none; }
   .amount { width: 7rem; }
+  .tabs { display: flex; gap: .3rem; } .tabs button { flex: 1; } .tabs button[aria-pressed="true"] { background: var(--spent); color: #fff; }
+  .nav { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin: .6rem 0; }
+  .meter { height: .6rem; border-radius: .3rem; background: #8883; overflow: hidden; }
+  .meter div { height: 100%; background: var(--spent); }
+  .meter.warning div { background: #fbb315; } .meter.over div { background: #dc3c3d; }
+  .bar { display: grid; grid-template-columns: 8.5rem 1fr 5.5rem; gap: .5rem; align-items: center; padding: .2rem 0; font-size: .9rem; }
+  .bar i { display: block; height: .7rem; background: var(--spent); border-radius: 0 4px 4px 0; }
+  .bar span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .chart { display: flex; gap: 2px; align-items: flex-end; height: 8rem; border-bottom: 1px solid #8886; }
+  .chart button { flex: 1; height: 100%; display: flex; gap: 2px; align-items: flex-end; justify-content: center; border: 0; background: none; padding: 0; border-radius: 0; }
+  .chart button[aria-pressed="true"] { background: #8882; }
+  .chart i { display: block; width: 45%; max-width: .8rem; border-radius: 4px 4px 0 0; }
+  .spent { background: var(--spent); } .income { background: var(--income); }
+  .axis { display: flex; gap: 2px; font-size: .7rem; opacity: .65; } .axis span { flex: 1; text-align: center; }
+  .key { display: inline-block; width: .7rem; height: .7rem; border-radius: 2px; margin-right: .3rem; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; } td, th { text-align: right; padding: .2rem; border-bottom: 1px solid #8883; }
+  td:first-child, th:first-child { text-align: left; }
+  details { margin: 1rem 0; } summary { cursor: pointer; padding: .3rem 0; }
 </style>
 </head>
 <body>
@@ -30,6 +49,9 @@
 "use strict";
 const app = document.getElementById("app"), msg = document.getElementById("msg");
 let busy = false;
+const view = { period: "month", date: "" };
+let picked = null, openPanels = new Set();
+const query = () => `?period=${view.period}&date=${view.date}`;
 
 // Text always goes in as text, never as HTML.
 function el(tag, props = {}, ...kids) {
@@ -45,7 +67,7 @@ const cents = (s) => {
 };
 
 async function api(name, body) {
-  const res = await fetch("/api/" + name, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
+  const res = await fetch("/api/" + name + query(), body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && name !== "login") { showLogin(); return null; }
   if (!res.ok) { msg.textContent = data.error || "Something went wrong."; return null; }
@@ -100,7 +122,8 @@ function card(l, s) {
       category.value = e.category;
       const date = el("input", { type: "date", value: e.date, max: s.today });
       box.append(el("p", {}, e.shop), el("div", { className: "row" }, type, amount, category, date));
-      if (e.duplicate) box.append(el("p", { className: "warn" }, "Already saved once on that day. Twice?"));
+      if (e.bookedAs) box.append(el("p", { className: "warn" }, `"${e.bookedAs}" is booked automatically. Saving this would count it twice.`));
+      else if (e.duplicate) box.append(el("p", { className: "warn" }, "Already saved once on that day. Twice?"));
       return () => ({ type: type.value, amount_cents: cents(amount.value), shop: e.shop, category: category.value, date: date.value });
     });
     box.append(el("p", { className: "row" }, el("button", { type: "button", className: "main", onclick: () => run("confirm", { id: l.id, entries: rows.map((r) => r()) }) }, "Save"), drop));
@@ -108,19 +131,121 @@ function card(l, s) {
   return box;
 }
 
+const dm = (d) => d.split("-").reverse().join(".");
+const monthName = (m, opts) => new Date(m + "-15").toLocaleDateString("en-GB", opts);
+const title = (s) => s.period === "day" ? dm(s.from) : s.period === "week" ? `${dm(s.from).slice(0, 5)} to ${dm(s.to)}`
+  : s.period === "year" ? s.from.slice(0, 4) : monthName(s.from.slice(0, 7), { month: "long", year: "numeric" });
+
+function budget(b, today) {
+  const box = el("div", { className: "card" }, el("div", { className: "muted" }, `${monthName(today.slice(0, 7), { month: "long" })}, without fixed costs and subscriptions`));
+  if (!b.limit) {
+    box.append(el("div", { className: "total" }, euro(b.spent)), el("div", { className: "muted" }, "No monthly limit yet. Set one further down."));
+    return box;
+  }
+  const used = Math.round((b.spent / b.limit) * 100);
+  const bar = el("div");
+  bar.style.width = Math.min(used, 100) + "%";
+  box.append(el("div", { className: "total" }, `${euro(b.spent)} of ${euro(b.limit)}`), el("div", { className: "meter " + b.level }, bar),
+    el("div", { className: "muted" }, `${used}% used · ${b.daysLeft} ${b.daysLeft === 1 ? "day" : "days"} left · at this pace ${euro(b.forecast)}`));
+  if (b.level === "over") box.append(el("p", { className: "warn" }, `⚠ Over the limit by ${euro(b.spent - b.limit)}.`));
+  if (b.level === "warning") box.append(el("p", { className: "warn" }, b.forecast > b.limit ? `⚠ At this pace you end the month ${euro(b.forecast - b.limit)} over the limit.` : "⚠ 80% of the limit is used."));
+  return box;
+}
+
+function categoryBars(s) {
+  const trips = s.byCategory.filter((c) => c.trip || c.category === "Travelling");
+  const rows = s.byCategory.filter((c) => !trips.includes(c)).map((c) => ({ label: c.category, cents: c.cents }));
+  if (trips.length) rows.push({ label: "Travelling", cents: trips.reduce((a, c) => a + c.cents, 0), parts: trips.filter((c) => c.trip) });
+  rows.sort((a, b) => b.cents - a.cents);
+  const max = Math.max(1, ...rows.map((r) => r.cents));
+  const line = (label, cents, sub) => {
+    const fill = el("i");
+    fill.style.width = (cents / max) * 100 + "%";
+    return el("div", { className: "bar" + (sub ? " muted" : "") }, el("span", {}, (sub ? "↳ " : "") + label), el("span", {}, fill), el("span", {}, euro(cents)));
+  };
+  return rows.flatMap((r) => [line(r.label, r.cents), ...(r.parts ?? []).map((p) => line(p.category, p.cents, true))]);
+}
+
+function monthChart(s) {
+  const max = Math.max(1, ...s.months.flatMap((m) => [m.spent, m.income]));
+  const info = el("p", { className: "muted" }, "Tap a month to see its numbers.");
+  const columns = s.months.map((m) => {
+    const a = el("i", { className: "spent" }), b = el("i", { className: "income" });
+    a.style.height = (m.spent / max) * 100 + "%";
+    b.style.height = (m.income / max) * 100 + "%";
+    const label = `${monthName(m.month, { month: "long", year: "numeric" })}: ${euro(m.spent)} spent, ${euro(m.income)} received`;
+    const col = el("button", { type: "button", title: label, ariaLabel: label, ariaPressed: "false" }, a, b);
+    col.onclick = () => { columns.forEach((c) => (c.ariaPressed = "false")); col.ariaPressed = "true"; info.textContent = label; picked = m.month; };
+    if (picked === m.month) { col.ariaPressed = "true"; info.textContent = label; }
+    return col;
+  });
+  const key = (cls, text) => el("span", {}, el("i", { className: "key " + cls }), text + "  ");
+  const table = el("table", {}, el("tr", {}, el("th", {}, "Month"), el("th", {}, "Spent"), el("th", {}, "Received")),
+    ...s.months.filter((m) => m.spent || m.income).map((m) => el("tr", {}, el("td", {}, monthName(m.month, { month: "short", year: "2-digit" })), el("td", {}, euro(m.spent)), el("td", {}, euro(m.income)))));
+  return [el("h2", {}, "Month by month"), el("p", {}, key("spent", "Spent"), key("income", "Received")),
+    el("div", { className: "chart" }, ...columns),
+    el("div", { className: "axis" }, ...s.months.map((m) => el("span", {}, monthName(m.month, { month: "narrow" })))),
+    info, panel("table", "Show as table", table)];
+}
+
+// A fold-out that stays open when the page is redrawn.
+function panel(id, label, ...kids) {
+  const d = el("details", { open: openPanels.has(id) }, el("summary", {}, label), ...kids);
+  d.ontoggle = () => (d.open ? openPanels.add(id) : openPanels.delete(id));
+  return d;
+}
+
+function fixedCosts(s) {
+  const list = s.recurring.map((r) => el("li", {},
+    el("span", {}, r.name, el("div", { className: "muted" }, `${r.category} · on day ${r.day}`)), el("span", {}, euro(r.amount_cents)),
+    el("button", { type: "button", ariaLabel: "Stop", title: "Stop", onclick: () => confirm(`Stop booking ${r.name}? What is already booked stays.`) && run("recurring-delete", { id: r.id }) }, "✕")));
+  const name = el("input", { className: "wide", placeholder: "Name, e.g. Miete", maxLength: 80 });
+  const amount = el("input", { className: "amount", placeholder: "Amount", inputMode: "decimal" });
+  const category = el("select", {}, el("option", { value: "Fixkosten" }, "Fixkosten"), el("option", { value: "Abos" }, "Abos"));
+  const day = el("input", { className: "amount", type: "number", min: 1, max: 31, placeholder: "Day" });
+  const thisMonth = el("input", { type: "checkbox", checked: true });
+  const form = el("form", {}, name, amount, category, day, el("label", {}, thisMonth, " also count this month"), el("button", { className: "main" }, "Add"));
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    run("recurring", { name: name.value, cents: cents(amount.value), category: category.value, day: Number(day.value), thisMonth: thisMonth.checked });
+  };
+  return panel("fixed", `Fixed costs and subscriptions (${s.recurring.length})`,
+    el("p", { className: "muted" }, "Booked by itself every month on that day. Do not type these as lines."), el("ul", {}, ...list), form);
+}
+
+function limitForm(s) {
+  const input = el("input", { className: "amount", inputMode: "decimal", placeholder: "e.g. 400", value: s.budget.limit ? (s.budget.limit / 100).toFixed(2).replace(".", ",") : "" });
+  const form = el("form", {}, input, el("button", { className: "main" }, "Set"));
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const c = input.value.trim() ? cents(input.value) : null;
+    if (input.value.trim() && !c) { msg.textContent = "Please give the limit as an amount."; return; }
+    run("limit", { cents: c });
+  };
+  return panel("limit", "Monthly limit", el("p", { className: "muted" }, "Without fixed costs and subscriptions. Leave empty for no limit."), form);
+}
+
 function show(s) {
+  view.date = s.date;
   const form = textForm("REWE Lebensmittel 4,4€", "Add", async (text) => { await run("line", { text }); });
+  const go = (period, date) => { view.period = period; view.date = date; load(); };
+  const tabs = el("div", { className: "tabs" }, ...["day", "week", "month", "year"].map((p) =>
+    el("button", { type: "button", ariaPressed: String(p === s.period), onclick: () => go(p, s.today) }, p[0].toUpperCase() + p.slice(1))));
+  const nav = el("div", { className: "nav" }, el("button", { type: "button", ariaLabel: "Earlier", onclick: () => go(s.period, s.prev) }, "‹"),
+    el("strong", {}, title(s)), el("button", { type: "button", ariaLabel: "Later", onclick: () => go(s.period, s.next) }, "›"));
   const entries = s.entries.map((e) => el("li", {},
-    el("span", {}, e.shop || e.category, el("div", { className: "muted" }, `${e.date.split("-").reverse().join(".")} · ${e.category}`)),
+    el("span", {}, e.shop || e.category, el("div", { className: "muted" }, `${dm(e.date)} · ${e.category}`)),
     el("span", {}, (e.type === "income" ? "+" : "") + euro(e.amount_cents)),
     el("button", { type: "button", title: "Delete", ariaLabel: "Delete", onclick: () => confirm(`Delete ${e.shop} ${euro(e.amount_cents)}?`) && run("delete", { entry_id: e.id }) }, "✕")));
   app.replaceChildren(form,
     ...s.open.map((l) => card(l, s)),
-    el("h2", {}, new Date(s.month + "-15").toLocaleDateString("en-GB", { month: "long", year: "numeric" })),
+    budget(s.budget, s.today), tabs, nav,
     el("div", { className: "total" }, euro(s.spent)),
     el("div", { className: "muted" }, `spent · ${euro(s.income)} received`),
-    el("h2", {}, "Latest entries"),
-    entries.length ? el("ul", {}, ...entries) : el("p", { className: "muted" }, "Nothing yet. Type your first line above."),
+    ...categoryBars(s),
+    panel("entries", `Entries (${s.entries.length})`, el("ul", {}, ...entries)),
+    ...monthChart(s),
+    fixedCosts(s), limitForm(s),
     el("p", {}, el("button", { type: "button", onclick: async () => { await api("logout", {}); showLogin(); } }, "Log out")));
 }
 

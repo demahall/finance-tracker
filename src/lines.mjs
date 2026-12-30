@@ -2,10 +2,10 @@
 import { request } from "./agent.mjs";
 import { problems } from "./check.mjs";
 import { categoryList } from "./db.mjs";
+import { today, isDate } from "./dates.mjs";
 
 const DAILY_CALLS = 80;
 const MAX_QUESTIONS = 3;
-export const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date());
 const now = () => new Date().toISOString();
 export class UserError extends Error {}
 
@@ -101,7 +101,6 @@ export async function retry(env, id) {
   await think(env, row.id);
 }
 
-const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s)) && new Date(s + "T12:00:00Z").toISOString().slice(0, 10) === s;
 
 // Danil's confirmation. He may change the fields; they are checked again here.
 export async function confirm(env, id, edited) {
@@ -147,28 +146,4 @@ export async function discard(env, id) {
 
 export async function removeEntry(env, id) {
   await env.DB.prepare("DELETE FROM entries WHERE id = ?").bind(Number(id) || 0).run();
-}
-
-export async function state(env) {
-  const db = env.DB, month = today().slice(0, 7);
-  const [totals, entries, open] = await db.batch([
-    db.prepare("SELECT type, SUM(amount_cents) AS cents FROM entries WHERE substr(date, 1, 7) = ? GROUP BY type").bind(month),
-    db.prepare("SELECT id, type, amount_cents, shop, category, date FROM entries ORDER BY date DESC, id DESC LIMIT 50"),
-    db.prepare(`SELECT id, text, status, answer, error FROM lines WHERE status IN ('new','question','pending','waiting')
-       OR (status = 'rejected' AND created_at > ?) ORDER BY id DESC LIMIT 20`).bind(new Date(Date.now() - 10 * 60000).toISOString()),
-  ]);
-  const sum = (t) => totals.results.find((r) => r.type === t)?.cents ?? 0;
-  const known = new Set(entries.results.map((e) => `${e.amount_cents}|${e.shop.toLowerCase()}|${e.date}`));
-  return {
-    today: today(), month, spent: sum("expense"), income: sum("income"),
-    categories: await categoryList(db), entries: entries.results,
-    open: open.results.map((l) => {
-      const a = l.answer ? JSON.parse(l.answer) : null;
-      return {
-        id: l.id, text: l.text, status: l.status, error: l.error, kind: a?.kind ?? null, question: a?.question ?? null,
-        new_category: a?.new_category ?? null,
-        entries: a?.entries?.map((e) => ({ ...e, duplicate: known.has(`${e.amount_cents}|${e.shop.toLowerCase()}|${e.date}`) })) ?? [],
-      };
-    }),
-  };
 }
